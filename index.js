@@ -1,70 +1,101 @@
-const express = require("express");
-const app = express();
-const port = 3000;
+// server.js
+const express = require('express');
+const fs = require('fs');
+const path = require('path');
 
-// Middleware to parse JSON bodies
+const app = express();
 app.use(express.json());
 
-// In-memory data store
-let books = [
-  { id: 1, title: "The Alchemist", author: "Paulo Coelho" },
-  { id: 2, title: "Atomic Habits", author: "James Clear" }
-];
+const FILE_PATH = path.join(__dirname, 'books.json');
 
-// ====================
-// READ - Get all booksgit
-// ====================
-app.get("/books", (req, res) => {
-  res.json({
-    success: true,
-    message: "List of all books",
-    data: books
-  });
+// Utility function to read books.json
+function readBooks() {
+  try {
+    if (!fs.existsSync(FILE_PATH)) {
+      fs.writeFileSync(FILE_PATH, '[]', 'utf-8'); // create file if doesn't exist
+    }
+    const data = fs.readFileSync(FILE_PATH, 'utf-8');
+    return JSON.parse(data);
+  } catch (err) {
+    console.error('Error reading file:', err);
+    return [];
+  }
+}
+
+// Utility function to write to books.json
+function writeBooks(books) {
+  try {
+    fs.writeFileSync(FILE_PATH, JSON.stringify(books, null, 2), 'utf-8');
+  } catch (err) {
+    console.error('Error writing file:', err);
+  }
+}
+
+// GET /books → return all books
+app.get('/books', (req, res) => {
+  const books = readBooks();
+  res.json(books);
 });
 
-// ====================
-// READ - Get book by ID
-// ====================
-app.get("/books/:id", (req, res) => {
-  const bookId = parseInt(req.params.id);
-  const book = books.find(b => b.id === bookId);
-
-  if (!book) {
-    return res.status(404).json({ success: false, message: "Book not found" });
-  }
-
-  res.json({ success: true, data: book });
+// GET /books/available → return only available books
+app.get('/books/available', (req, res) => {
+  const books = readBooks();
+  const availableBooks = books.filter(book => book.available);
+  res.json(availableBooks);
 });
 
-// ====================
-// CREATE - Add a new book
-// ====================
-app.post("/books", (req, res) => {
-  const { title, author } = req.body;
-
-  if (!title || !author) {
-    return res.status(400).json({
-      success: false,
-      message: "Title and author are required"
-    });
+// POST /books → add a new book
+app.post('/books', (req, res) => {
+  const { title, author, available } = req.body;
+  if (!title || !author || typeof available !== 'boolean') {
+    return res.status(400).json({ error: 'Invalid book data' });
   }
 
-  const newBook = {
-    id: books.length + 1,
-    title,
-    author
-  };
+  const books = readBooks();
+  const newId = books.length > 0 ? Math.max(...books.map(b => b.id)) + 1 : 1;
+  const newBook = { id: newId, title, author, available };
 
   books.push(newBook);
-
-  res.status(201).json({
-    success: true,
-    message: "Book added successfully",
-    data: newBook
-  });
+  writeBooks(books);
+  res.status(201).json(newBook);
 });
 
-// Start the server
-app.listen(port, () => {
-  console.log(`Server running at http://localhost:${port}`);
+// PUT /books/:id → update a book
+app.put('/books/:id', (req, res) => {
+  const bookId = parseInt(req.params.id);
+  if (isNaN(bookId)) return res.status(400).json({ error: 'Invalid ID' });
+
+  const books = readBooks();
+  const bookIndex = books.findIndex(b => b.id === bookId);
+
+  if (bookIndex === -1) return res.status(404).json({ error: 'Book not found' });
+
+  const { title, author, available } = req.body;
+  if (title !== undefined) books[bookIndex].title = title;
+  if (author !== undefined) books[bookIndex].author = author;
+  if (available !== undefined) books[bookIndex].available = available;
+
+  writeBooks(books);
+  res.json(books[bookIndex]);
+});
+
+// DELETE /books/:id → delete a book
+app.delete('/books/:id', (req, res) => {
+  const bookId = parseInt(req.params.id);
+  if (isNaN(bookId)) return res.status(400).json({ error: 'Invalid ID' });
+
+  let books = readBooks();
+  const bookIndex = books.findIndex(b => b.id === bookId);
+
+  if (bookIndex === -1) return res.status(404).json({ error: 'Book not found' });
+
+  const deletedBook = books.splice(bookIndex, 1)[0];
+  writeBooks(books);
+  res.json(deletedBook);
+});
+
+// Start server
+const PORT = 3000;
+app.listen(PORT, () => {
+  console.log(`Server running on http://localhost:${PORT}`);
 });
